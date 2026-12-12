@@ -1,7 +1,16 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterAll, afterEach, vi } from "vitest";
 import request from "supertest";
 
 import app from "./app.js";
+import pool from "./db/pool.js";
+
+afterAll(async () => {
+  await pool.end();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("Express application", () => {
   it("responds to an HTTP request", async () => {
@@ -23,11 +32,24 @@ describe("Express application", () => {
     expect(response.body).toEqual({ name: "json", content: "parsing" });
   });
 
-  it("responds to health", async () => {
+  it("responds ok when database is reachable", async () => {
     const response = await request(app).get("/api/health");
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ status: "ok" });
+    expect(response.body).toEqual({ status: "ok", database: "up" });
+  });
+
+  it("responds 503 and logs error when database is not reachable", async () => {
+    const error = new Error("cant reach database");
+
+    vi.spyOn(pool, "query").mockRejectedValue(error);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await request(app).get("/api/health");
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ status: "error", database: "down" });
+    expect(console.error).toHaveBeenCalledWith(error);
   });
 
   it("handles errors", async () => {
